@@ -21,7 +21,11 @@ function prose(source: string) {
   let fence = "";
   return source.split(/\r?\n/).filter((line) => {
     if (fence) {
-      if (line.trim().startsWith(fence) && !line.trim().slice(fence.length).replaceAll(fence[0]!, "")) fence = "";
+      if (
+        line.trim().startsWith(fence) &&
+        !line.trim().slice(fence.length).replaceAll(fence[0]!, "")
+      )
+        fence = "";
       return false;
     }
     fence = /^\s*(`{3,}|~{3,})/.exec(line)?.[1] ?? "";
@@ -86,10 +90,14 @@ export function runCheck(command: string): true {
   if (result.status !== 0) throw new Error(`exit ${result.status ?? result.signal}`);
   if (accept) {
     const id = (accept[1] === "accept" ? "" : accept[1] + "/") + accept[2];
-    if (!result.stdout.split(/\r?\n/).includes("PASS " + id)) throw new Error(`no PASS ${id} from runner`);
+    if (!result.stdout.split(/\r?\n/).includes("PASS " + id))
+      throw new Error(`no PASS ${id} from runner`);
   } else if (
     // Node records the file itself as a passing subtest when it defines no tests.
-    result.stdout.replaceAll("\\", "/").split(/\r?\n/).includes("ok 1 - " + file) ||
+    result.stdout
+      .replaceAll("\\", "/")
+      .split(/\r?\n/)
+      .includes("ok 1 - " + file) ||
     !/^# pass [1-9]\d*\r?$/m.test(result.stdout) ||
     /^# (?:skipped|todo) [1-9]/m.test(result.stdout)
   ) {
@@ -106,10 +114,14 @@ function published(head: string, ref: string) {
   const remote = git("ls-remote", "--refs", "origin", ref).trim().split("\t");
   if (remote[1] !== ref || !remote[0]) throw new Error(head + " not published on " + ref);
   if (remote[0] === head) return;
-  try { git("merge-base", "--is-ancestor", head, remote[0]); }
-  catch { throw new Error(head + " not published or remote history missing, fetch " + ref); }
+  try {
+    git("merge-base", "--is-ancestor", head, remote[0]);
+  } catch {
+    throw new Error(head + " not published or remote history missing, fetch " + ref);
+  }
   const drift = paths(git("diff", "--no-renames", "--name-only", "-z", head, remote[0]));
-  if (drift.some((f) => !/^docs\/.+\.md$/.test(f))) throw new Error("release inputs changed on " + ref);
+  if (drift.some((f) => !/^docs\/.+\.md$/.test(f)))
+    throw new Error("release inputs changed on " + ref);
 }
 
 // One independently discoverable entry point per file. A consumer with routes
@@ -117,43 +129,78 @@ function published(head: string, ref: string) {
 function inventory(head: string, folder: string): readonly string[] {
   if (!/^[\w.-]+(?:\/[\w.-]+)*$/.test(folder) || folder.split("/").includes(".."))
     throw new Error("expected a repository-relative inventory directory");
-  folder = folder.split("/").filter((part) => part !== ".").join("/");
+  folder = folder
+    .split("/")
+    .filter((part) => part !== ".")
+    .join("/");
   if (!folder) throw new Error("expected an inventory directory below the repository root");
-  return paths(git("ls-tree", "-rz", "--name-only", head, "--", folder + "/"))
-    .map((file) => file.slice(folder.length + 1).replace(/\.[^.]+$/, ""));
+  return paths(git("ls-tree", "-rz", "--name-only", head, "--", folder + "/")).map((file) =>
+    file.slice(folder.length + 1).replace(/\.[^.]+$/, ""),
+  );
 }
 
 export function check(args: string[], run: Runner = runCheck, discover = inventory) {
-  const { values } = parseArgs({ args, options: {
-    delivery: { type: "string" }, inventory: { type: "string" }, published: { type: "string" },
-    base: { type: "string" }, archive: { type: "string" }, worktree: { type: "boolean" },
-  } });
+  const { values } = parseArgs({
+    args,
+    options: {
+      delivery: { type: "string" },
+      inventory: { type: "string" },
+      published: { type: "string" },
+      base: { type: "string" },
+      archive: { type: "string" },
+      worktree: { type: "boolean" },
+    },
+  });
   if (git("rev-parse", "--show-prefix").trim()) throw new Error("run at the repository root");
-  if (Boolean(values.base) === Boolean(values.archive) || (values.archive && !slug.test(values.archive))) {
+  if (
+    Boolean(values.base) === Boolean(values.archive) ||
+    (values.archive && !slug.test(values.archive))
+  ) {
     throw new Error("expected --base <commit> [--worktree] or --archive <change>");
   }
   const delivery = values.delivery;
-  if ([delivery, values.inventory, values.published].some((v) => v !== undefined) &&
-      (!delivery || !slug.test(delivery) || !values.inventory || !values.published || !values.base || values.worktree || values.archive))
-    throw new Error("delivery needs --base, --delivery, --inventory and --published in a clean checkout");
+  if (
+    [delivery, values.inventory, values.published].some((v) => v !== undefined) &&
+    (!delivery ||
+      !slug.test(delivery) ||
+      !values.inventory ||
+      !values.published ||
+      !values.base ||
+      values.worktree ||
+      values.archive)
+  )
+    throw new Error(
+      "delivery needs --base, --delivery, --inventory and --published in a clean checkout",
+    );
   const head = git("rev-parse", "HEAD").trim();
-  const base = values.base && git("rev-parse", "--verify", "--end-of-options", values.base + "^{commit}").trim();
+  const base =
+    values.base &&
+    git("rev-parse", "--verify", "--end-of-options", values.base + "^{commit}").trim();
   function clean() {
     if (values.worktree || values.archive) return;
     if (delivery) published(head, values.published!);
-    if (git("rev-parse", "HEAD").trim() !== head || git("status", "--porcelain", "--untracked-files=normal")) {
+    if (
+      git("rev-parse", "HEAD").trim() !== head ||
+      git("status", "--porcelain", "--untracked-files=normal")
+    ) {
       throw new Error("commit check needs a clean checkout at " + head);
     }
   }
   clean();
-  const files = paths(git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", changes)).filter((file) => existsSync(file));
+  const files = paths(
+    git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", changes),
+  ).filter((file) => existsSync(file));
   const pending = new Map<string, Set<string>>();
   const errors = new Set<string>();
   const cache = new Map<string, Requirement[]>();
   function specs(dir: string) {
-    if (!cache.has(dir)) cache.set(dir, files
-      .filter((file) => file.startsWith(dir + "/specs/") && file.endsWith("/spec.md"))
-      .flatMap((file) => requirements(readFileSync(file, "utf8"))));
+    if (!cache.has(dir))
+      cache.set(
+        dir,
+        files
+          .filter((file) => file.startsWith(dir + "/specs/") && file.endsWith("/spec.md"))
+          .flatMap((file) => requirements(readFileSync(file, "utf8"))),
+      );
     return cache.get(dir)!;
   }
   // Keep the base scenarios independent of edits to tasks and delta specs.
@@ -161,12 +208,18 @@ export function check(args: string[], run: Runner = runCheck, discover = invento
   function priorSpecs(dir: string) {
     if (!base) return [];
     if (!originals.has(dir)) {
-      const atBase = (path: string) => paths(git("ls-tree", "-rz", "--name-only", base, "--", path + "/specs/"));
+      const atBase = (path: string) =>
+        paths(git("ls-tree", "-rz", "--name-only", base, "--", path + "/specs/"));
       let list = atBase(dir);
       if (!list.length && dir.startsWith(archive)) {
         list = atBase(changes + dir.slice(archive.length).replace(/^\d{4}-\d{2}-\d{2}-/, ""));
       }
-      originals.set(dir, list.filter((f) => f.endsWith("/spec.md")).flatMap((f) => requirements(git("show", base + ":" + f))));
+      originals.set(
+        dir,
+        list
+          .filter((f) => f.endsWith("/spec.md"))
+          .flatMap((f) => requirements(git("show", base + ":" + f))),
+      );
     }
     return originals.get(dir)!;
   }
@@ -174,7 +227,8 @@ export function check(args: string[], run: Runner = runCheck, discover = invento
     const label = `${dir.slice(changes.length)} / ${title}`;
     const matches = specs(dir).filter((one) => one.title === title);
     const req = matches[0];
-    if (!req || matches.length !== 1) return errors.add(`${label}: missing or ambiguous requirement`);
+    if (!req || matches.length !== 1)
+      return errors.add(`${label}: missing or ambiguous requirement`);
     if (!req.checks.length) errors.add(`${label}: missing CHECK`);
     for (const problem of req.errors) errors.add(`${label}: ${problem}`);
     const previous = priorSpecs(dir).filter((one) => one.title === title);
@@ -186,9 +240,12 @@ export function check(args: string[], run: Runner = runCheck, discover = invento
   function linkedChange(id: string) {
     const active = changes + id;
     if (files.some((file) => file.startsWith(active + "/"))) return active;
-    const matches = new Set(files.filter((file) => file.startsWith(archive))
-      .map((file) => file.slice(archive.length).split("/")[0]!)
-      .filter((name) => name.replace(/^\d{4}-\d{2}-\d{2}-/, "") === id));
+    const matches = new Set(
+      files
+        .filter((file) => file.startsWith(archive))
+        .map((file) => file.slice(archive.length).split("/")[0]!)
+        .filter((name) => name.replace(/^\d{4}-\d{2}-\d{2}-/, "") === id),
+    );
     if (matches.size !== 1) throw new Error(`${id}: missing or ambiguous archived change`);
     return archive + [...matches][0];
   }
@@ -208,7 +265,11 @@ export function check(args: string[], run: Runner = runCheck, discover = invento
   if (delivery) {
     const dir = linkedChange(delivery);
     const required = discover(head, values.inventory!);
-    if (!required.length || new Set(required).size !== required.length || required.some((name) => !name.trim()))
+    if (
+      !required.length ||
+      new Set(required).size !== required.length ||
+      required.some((name) => !name.trim())
+    )
       throw new Error("empty or ambiguous capability inventory");
     git("merge-base", "--is-ancestor", base!, head);
     const previous = discover(base!, values.inventory!);
@@ -237,7 +298,12 @@ export function check(args: string[], run: Runner = runCheck, discover = invento
       }
       if (!/^openspec\/changes\/[^/]+\/tasks\.md$/.test(file)) continue;
       if (!files.includes(file)) {
-        const target = files.find((name) => name.startsWith(archive) && !old.has(name) && name.endsWith("-" + file.slice(changes.length)));
+        const target = files.find(
+          (name) =>
+            name.startsWith(archive) &&
+            !old.has(name) &&
+            name.endsWith("-" + file.slice(changes.length)),
+        );
         if (!target) {
           errors.add(file + ": removed without a verifiable archive");
         } else {
@@ -246,7 +312,8 @@ export function check(args: string[], run: Runner = runCheck, discover = invento
           const prefix = file.slice(0, -"tasks.md".length) + "specs/";
           for (const original of old) {
             if (!original.startsWith(prefix) || !original.endsWith("/spec.md")) continue;
-            for (const req of requirements(git("show", base + ":" + original))) requireProof(dir, req.title);
+            for (const req of requirements(git("show", base + ":" + original)))
+              requireProof(dir, req.title);
           }
         }
         continue;
@@ -257,14 +324,21 @@ export function check(args: string[], run: Runner = runCheck, discover = invento
       for (const task of tasks(readFileSync(file, "utf8"))) {
         if (!task.done) continue;
         const index = before.findIndex((t) => t.text === task.text);
-        if (index >= 0) { before.splice(index, 1); continue; }
-        if (!task.refs.length) errors.add(`${file}: ${task.text} needs [covers: Requirement title]`);
+        if (index >= 0) {
+          before.splice(index, 1);
+          continue;
+        }
+        if (!task.refs.length)
+          errors.add(`${file}: ${task.text} needs [covers: Requirement title]`);
         // Preserve the requirements already linked to this numbered task in the base.
         const id = /^\d+(?:\.\d+)*[a-z]?\b/i.exec(task.text)?.[0];
         const prior = id && original.find((t) => t.text.split(/\s+/)[0] === id);
         if (prior) links(dir, prior);
-        const description = (line: string) => line.replace(/^\d+(?:\.\d+)*[a-z]?\s+/i, "")
-          .replace(/\[covers:[^\]]+\]/gi, "").trim();
+        const description = (line: string) =>
+          line
+            .replace(/^\d+(?:\.\d+)*[a-z]?\s+/i, "")
+            .replace(/\[covers:[^\]]+\]/gi, "")
+            .trim();
         for (const oldTask of original) {
           if (description(oldTask.text) === description(task.text)) links(dir, oldTask);
         }
@@ -274,15 +348,24 @@ export function check(args: string[], run: Runner = runCheck, discover = invento
     for (const dir of archived) whole(dir);
   }
   for (const [command, labels] of pending) {
-    try { if (run(command) !== true) throw new Error("runner did not confirm a pass"); }
-    catch (error) { errors.add(`${[...labels].join(", ")}: ${command}: ${String(error)}`); }
+    try {
+      if (run(command) !== true) throw new Error("runner did not confirm a pass");
+    } catch (error) {
+      errors.add(`${[...labels].join(", ")}: ${command}: ${String(error)}`);
+    }
   }
   if (errors.size) throw new Error([...errors].join("\n"));
   clean();
-  console.log(`OpenSpec: ${pending.size} CHECKs passed on ${values.worktree || values.archive ? "working tree" : head}`);
+  process.stdout.write(
+    `OpenSpec: ${pending.size} CHECKs passed on ${values.worktree || values.archive ? "working tree" : head}\n`,
+  );
 }
 
 if (import.meta.main) {
-  try { check(process.argv.slice(2)); }
-  catch (error) { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; }
+  try {
+    check(process.argv.slice(2));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  }
 }
